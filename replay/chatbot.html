@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>챗봇 질문 답변 복습</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* ONE Student 챗봇 질문 → 답변 복습. 저절로 장면마다 재생 · 반복, 플레이어 조작(이전 · 멈춤 · 다음 · 속도)만 둔다. 장면은 상자 몇 개로 간결하게. */
+:root {
+  --bg: #f3f5f9; --panel: #ffffff; --fg: #1b2233; --muted: #5d6679; --line: #d9dee8;
+  --ink: #2a3f8f; --ink-soft: #e4e9f8; --stamp: #c2402a; --stamp-soft: #fbe6e1; --wait: #a8730b;
+  --code-bg: #eef1f7;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11141b; --panel: #191d27; --fg: #e3e7f0; --muted: #9aa3b6; --line: #2c3343;
+    --ink: #93a7ff; --ink-soft: #232b48; --stamp: #ff8a6b; --stamp-soft: #3a211c; --wait: #e0b44c;
+    --code-bg: #1f2431; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.6;
+  padding: 20px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px));
+}
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 14px; }
+h1 { font-size: 1.3rem; margin: 0; }
+h1 small { font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-left: 6px; }
+h2 { font-size: 1rem; margin: 6px 0 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+a { color: var(--ink); }
+button, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* 진행 막대 (단계를 누르면 그 단계 처음으로) */
+.progress { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.seg { display: grid; gap: 4px; font-size: 0.75rem; color: var(--muted); min-width: 0; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.seg .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.seg .bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .4s ease; }
+.seg.now { color: var(--fg); font-weight: 700; }
+.seg:disabled { cursor: default; opacity: .55; }
+.seg .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 무대 */
+.stage { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.chip { font-weight: 700; color: var(--ink); }
+.scene { min-height: 250px; display: grid; align-content: start; gap: 10px; min-width: 0; }
+.sub { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--fg); color: var(--panel); font-size: 1.05rem; font-weight: 700; line-height: 1.45; min-height: 3.2em; display: flex; align-items: center; }
+
+/* 플레이어 조작 */
+.player { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 14px; cursor: pointer; font-size: 0.88rem; }
+.pbtn.main { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 700; min-width: 5.5em; }
+.speed { display: flex; gap: 4px; margin-left: auto; align-items: center; font-size: 0.8rem; color: var(--muted); }
+.speed button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 0.8rem; }
+.speed button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
+.count { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); }
+
+[data-at] { transition: opacity .5s ease, transform .5s ease; }
+[data-at].off { opacity: 0; transform: translateY(8px); }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.arrow { align-self: center; color: var(--muted); font-family: var(--font-mono); }
+.box { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--bg); min-width: 0; flex: 1 1 150px; transition: opacity .4s, background .4s, border-color .4s; }
+.box .lbl { font-size: 0.7rem; letter-spacing: 0.06em; color: var(--muted); display: block; margin-bottom: 3px; }
+.box.hl { border-color: var(--ink); background: var(--ink-soft); }
+.box.warn { border-color: var(--stamp); background: var(--stamp-soft); }
+.box.dead { opacity: 0.3; text-decoration: line-through; }
+.ex { font-size: 0.7rem; color: var(--stamp); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; margin-left: 3px; white-space: nowrap; }
+.pill { font-size: 0.78rem; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--wait); color: var(--wait); }
+.stamp { display: inline-block; border: 2px solid var(--stamp); color: var(--stamp); font-weight: 700; padding: 2px 12px; border-radius: 6px; transform: rotate(-6deg); letter-spacing: 0.1em; font-size: 1.1rem; }
+.thump .stamp { animation: thump .5s ease-out; }
+@keyframes thump { 0% { transform: rotate(-6deg) scale(2.2); opacity: 0; } 70% { transform: rotate(-6deg) scale(.92); opacity: 1; } 100% { transform: rotate(-6deg) scale(1); } }
+.chain .box { flex: 1 1 120px; }
+.chain.running .box { animation: light .4s ease both; }
+@keyframes light { from { background: var(--bg); border-color: var(--line); } to { background: var(--ink-soft); border-color: var(--ink); } }
+.chain.failed .box { animation: none; }
+.ck { font-family: var(--font-mono); font-size: 0.8rem; display: grid; gap: 4px; }
+.ck div { border-left: 3px solid var(--ink); background: var(--ink-soft); border-radius: 4px; padding: 3px 8px; overflow-wrap: anywhere; }
+.ck .more { border: 0; background: none; color: var(--muted); padding-left: 11px; }
+.badcut span { background: var(--stamp-soft); border: 1px dashed var(--stamp); border-radius: 4px; padding: 1px 4px; font-family: var(--font-mono); font-size: 0.82rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-at], .box, .seg .bar i { transition: none !important; }
+  .thump .stamp, .chain.running .box { animation: none !important; }
+}
+
+/* 펼친 요약 */
+.sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; align-content: start; min-width: 0; font-size: 0.86rem; }
+.card h3 { margin: 0 0 2px; font-size: 0.95rem; }
+.card h3 span { font-family: var(--font-mono); color: var(--ink); margin-right: 6px; }
+.card p { margin: 0; }
+.card .k { font-size: 0.72rem; color: var(--muted); margin-right: 4px; }
+.card.todo { border-style: dashed; color: var(--muted); }
+footer { font-size: 0.78rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>챗봇 질문 → 답변 복습<small>ONE Student</small></h1>
+
+  <div class="progress" id="progress"></div>
+
+  <section class="stage">
+    <span class="chip" id="chip"></span>
+    <div class="scene" id="scene"></div>
+    <p class="sub" id="sub" aria-live="polite"></p>
+    <div class="player">
+      <button class="pbtn" id="prev" type="button" aria-label="이전 장면">◀ 이전</button>
+      <button class="pbtn main" id="toggle" type="button">❚❚ 멈춤</button>
+      <button class="pbtn" id="next" type="button" aria-label="다음 장면">다음 ▶</button>
+      <span class="count" id="count"></span>
+      <span class="speed">속도
+        <button type="button" data-ms="8000">느리게</button>
+        <button type="button" data-ms="5500">보통</button>
+        <button type="button" data-ms="3500">빠르게</button>
+      </span>
+    </div>
+  </section>
+
+  <h2>한 장 요약</h2>
+  <div class="sum" id="sum"></div>
+
+  <footer>←/→ 장면 이동 · 스페이스 멈춤. 흐린 단계는 아직 공부 전. 값은 저장소 코드로 확인한 것이고 <span class="ex">예시</span>는 모양만 보여 주는 값. 출처: <a href="https://github.com/ChildrenAon/TIL/blob/main/2026/November/11-30.md">TIL 11-30</a> · <a href="https://github.com/ONE-Student-WKU/web/blob/develop/server/routes/chat.js">chat.js</a></footer>
+</div>
+
+<script>
+// 단계마다 html 한 장 + 장면 목록. 장면 = { at: 이 번호 이하 data-at 요소를 보임, sub: 자막, fx: 덧붙일 효과 }
+const steps = [
+  {
+    n: 1, name: '상황과 값',
+    html: `
+      <div class="flow">
+        <div class="box" data-at="0"><span class="lbl">요청</span>겜콘 졸업인증 꼭 들어야 해? <span class="ex">예시</span></div>
+        <span class="arrow" data-at="1">→</span>
+        <div class="box hl" data-at="1"><span class="lbl">우리 서버</span>질문만 임베딩 → 코사인으로 조각 고르기</div>
+        <span class="arrow" data-at="2">→</span>
+        <div class="box" data-at="2"><span class="lbl">Claude</span>고른 조각 + 질문 + 학생 정보 → 답</div>
+      </div>
+      <div class="flow" data-at="3">
+        <div class="box hl"><span class="lbl">응답</span><code>content</code> + <code>citedChunks</code> (출처)</div>
+        <div class="box"><span class="lbl">chat_messages · 2행</span>질문 행 / 답변 행 + <code>cited_chunk_ids</code></div>
+      </div>
+      <div class="box warn" data-at="4"><span class="lbl">근거 0개면</span>AI 안 부름 → 안내 문구만, <code>citedChunks</code> 키 자체가 없음</div>`,
+    frames: [
+      { at: 0, sub: '학생이 학사 질문 하나를 보낸다' },
+      { at: 1, sub: '문서 임베딩은 규정 반영 때 이미 DB에 있다. 서버는 질문만 임베딩해 가까운 조각을 고른다' },
+      { at: 2, sub: '코사인은 AI가 아니라 서버가 계산한다. Claude는 고른 조각을 읽고 답만 쓴다 (RAG)' },
+      { at: 3, sub: '답과 출처를 같이 돌려주고, DB에는 질문 행과 답변 행이 남는다' },
+      { at: 4, sub: '근거를 못 찾으면 AI를 부르지 않는다. 실패가 아니라 200' },
+    ],
+  },
+  {
+    n: 2, name: '문 앞 검사',
+    html: `
+      <div class="flow">
+        <div class="box" data-at="0"><span class="lbl">동시 요청</span>처리 중이면 429</div>
+        <span class="arrow" data-at="1">→</span>
+        <div class="box" data-at="1"><span class="lbl">입력</span>문자열 · 2,000자 → 400</div>
+        <span class="arrow" data-at="2">→</span>
+        <div class="box" data-at="2"><span class="lbl">내 대화방</span>id + student_id → 404</div>
+        <span class="arrow" data-at="3">→</span>
+        <div class="box hl" data-at="3"><span class="lbl">오늘 20개</span>질문 행 수 → 429</div>
+      </div>
+      <div class="box warn" data-at="4"><span class="lbl">동시 요청 차단이 없으면</span>A · B 둘 다 19를 읽고 통과 → 21개</div>
+      <div class="flow" data-at="5">
+        <div class="box hl"><span class="lbl">메모리 Set</span>서버마다 따로 → 1대면 ○ / 2대면 ✗</div>
+        <div class="box"><span class="lbl">DB 조건부 UPDATE</span>모두 같은 DB 하나 → 몇 대든 ○</div>
+      </div>`,
+    frames: [
+      { at: 0, sub: '먼저 같은 학생의 요청이 처리 중인지 본다. 답을 기다리는 중이면 429' },
+      { at: 1, sub: '입력 검사는 DB에 안 가니 그다음. 비었거나 2,000자를 넘으면 400' },
+      { at: 2, sub: '대화방은 번호와 학생 id로 같이 찾는다. 남의 방이면 404' },
+      { at: 3, sub: '오늘 보낸 질문 행이 20개 이상이면 429. 다 통과해야 AI를 부른다' },
+      { at: 4, sub: '세기와 저장이 따로라, 동시에 보내면 둘 다 같은 숫자를 읽고 통과한다' },
+      { at: 5, sub: '그래서 서버 메모리 Set으로 한 명씩 받는다. 서버가 여러 대면 Set은 서로 안 보인다' },
+    ],
+  },
+  {
+    n: 3, name: '검색어 만들기',
+    html: `
+      <div class="flow">
+        <div class="box" data-at="0"><span class="lbl">저장 전 대화</span>최근 10개 · 직전 질문 '컴공 졸업학점 몇이야?' <span class="ex">예시</span></div>
+        <span class="arrow" data-at="1">→</span>
+        <div class="box" data-at="1"><span class="lbl">질문 저장</span>'그럼 전공은?' → 질문 행</div>
+      </div>
+      <div class="flow">
+        <div class="box hl" data-at="2"><span class="lbl">analyzeQuestion · AI 1번째</span>직전 + 이번 → '컴퓨터·소프트웨어공학 전공 졸업 이수 학점' · DEFAULT <span class="ex">예시</span></div>
+        <span class="arrow" data-at="3">→</span>
+        <div class="box hl" data-at="3"><span class="lbl">getEmbedding · query</span>다듬은 검색어 → 숫자 배열</div>
+      </div>
+      <div class="flow" data-at="4">
+        <div class="box"><span class="lbl">다듬기 실패</span>원문 + DEFAULT로 계속</div>
+        <div class="box warn"><span class="lbl">임베딩 실패</span>우회로 없음 → 공통 에러 처리기</div>
+      </div>
+      <div class="box" data-at="5"><span class="lbl">원문은 따로 남는다</span>DB · 화면 · 연도 해석 · AI 답변은 원문, 검색만 다듬은 검색어</div>`,
+    frames: [
+      { at: 0, sub: '이번 질문을 저장하기 전에 대화를 먼저 읽는다. 맥락은 최근 10개까지' },
+      { at: 1, sub: '그다음 질문을 저장한다. 먼저 저장하면 직전 질문 자리에 이번 질문이 잡힌다' },
+      { at: 2, sub: 'AI가 직전 질문과 이번 질문을 합쳐 검색이 잘 되는 문장으로 다듬고, 의도도 분류한다' },
+      { at: 3, sub: '다듬은 검색어만 질문용(query)으로 임베딩한다' },
+      { at: 4, sub: '다듬기는 실패해도 원문으로 계속. 임베딩은 실패하면 검색을 못 해서 에러로 끝난다' },
+      { at: 5, sub: '다듬은 문장은 AI가 바꾼 글이라 검색에만 쓰고, 나머지는 학생의 원문을 쓴다' },
+    ],
+  },
+];
+// 아직 공부 전인 단계 (진행 막대와 요약에 흐리게만 보임)
+const upcoming = ['학생 정보와 연도 해석', '근거 모으기', 'AI 답변과 점검', '저장과 응답'];
+
+const summary = [
+  ['1', '상황과 값', '질문 → 서버가 질문만 임베딩 · 코사인으로 조각 → Claude가 답 + 출처', '근거 0개면 AI 안 부르고 citedChunks 키 없음'],
+  ['2', '문 앞 검사', '동시 요청 → 입력 → 내 대화방 → 오늘 20개, 싼 것부터', '메모리 Set은 서버 1대에서만 막힘'],
+  ['3', '검색어 만들기', '저장 전 대화 읽기 → 질문 저장 → AI로 다듬기 · 분류 → 질문 임베딩', '다듬기 실패는 원문으로 계속, 임베딩 실패는 에러'],
+  ...upcoming.map((nm, i) => [String(steps.length + 1 + i), nm, '아직 공부 전', '']),
+];
+
+const $ = (id) => document.getElementById(id);
+
+$('sum').innerHTML = summary.map(([n, nm, a, b]) => b
+  ? `<div class="card"><h3><span>${n}</span>${nm}</h3><p>${a}</p><p><span class="k">주의</span>${b}</p></div>`
+  : `<div class="card todo"><h3><span>${n}</span>${nm}</h3><p>${a}</p></div>`).join('');
+
+const timeline = [];
+steps.forEach((s, si) => s.frames.forEach((f, fi) => timeline.push({ si, fi, ...f })));
+
+$('progress').innerHTML = steps.map((s, i) => `<button class="seg" type="button" data-si="${i}"><span class="bar"><i></i></span><span class="nm">${s.n} ${s.name}</span></button>`).join('')
+  + upcoming.map((nm, i) => `<button class="seg" type="button" disabled><span class="bar"><i></i></span><span class="nm">${steps.length + 1 + i} ${nm}</span></button>`).join('');
+
+let idx = 0, playing = true, timer = null, ms = 5500;
+try { const v = +localStorage.getItem('replay-ms'); if ([8000, 5500, 3500].includes(v)) ms = v; } catch (e) {}
+
+// i번째 장면을 그린다. 같은 단계의 앞 장면 효과를 차례로 다시 적용해 되감기도 같은 모습이 된다.
+let shownSi = -1, shownFi = -1;
+function show(i) {
+  idx = (i + timeline.length) % timeline.length;
+  const f = timeline[idx], s = steps[f.si];
+  const stepForward = f.si === shownSi && f.fi === shownFi + 1;
+  if (!stepForward) {
+    $('chip').textContent = `${s.n}단계 · ${s.name}`;
+    $('scene').innerHTML = s.html;
+  }
+  document.querySelectorAll('#scene [data-at]').forEach((el) => el.classList.toggle('off', +el.dataset.at > f.at));
+  (stepForward ? [f] : s.frames.slice(0, f.fi + 1)).forEach((fr) => fr.fx && fr.fx());
+  shownSi = f.si; shownFi = f.fi;
+  $('sub').textContent = f.sub;
+  $('count').textContent = `${idx + 1} / ${timeline.length}`;
+  document.querySelectorAll('.seg[data-si]').forEach((seg) => {
+    const si = +seg.dataset.si, total = steps[si].frames.length;
+    seg.classList.toggle('now', si === f.si);
+    seg.querySelector('i').style.width = si < f.si ? '100%' : si === f.si ? ((f.fi + 1) / total * 100) + '%' : '0';
+  });
+  schedule();
+}
+function schedule() { clearTimeout(timer); timer = playing && !document.hidden ? setTimeout(() => show(idx + 1), ms) : null; }
+function setPlaying(p) { playing = p; $('toggle').textContent = p ? '❚❚ 멈춤' : '▶ 재생'; schedule(); }
+
+$('prev').onclick = () => show(idx - 1);
+$('next').onclick = () => show(idx + 1);
+$('toggle').onclick = () => setPlaying(!playing);
+document.querySelectorAll('.seg[data-si]').forEach((b) => b.onclick = () => show(timeline.findIndex((f) => f.si === +b.dataset.si)));
+document.querySelectorAll('.speed button').forEach((b) => {
+  b.setAttribute('aria-pressed', String(+b.dataset.ms === ms));
+  b.onclick = () => {
+    ms = +b.dataset.ms;
+    document.querySelectorAll('.speed button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    try { localStorage.setItem('replay-ms', ms); } catch (e) {}
+    schedule();
+  };
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') show(idx + 1);
+  else if (e.key === 'ArrowLeft') show(idx - 1);
+  else if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); setPlaying(!playing); }
+});
+document.addEventListener('visibilitychange', schedule);
+
+// 주소 끝 #step-N이면 그 단계부터 (TIL 날짜 기록에서 바로 오도록)
+const m = /^#step-(\d)$/.exec(location.hash);
+const start = m ? timeline.findIndex((f) => steps[f.si].n === +m[1]) : 0;
+show(start >= 0 ? start : 0);
+</script>
+</body>
+</html>
